@@ -13,6 +13,8 @@ file.onchange = () => {
 let audioCtx; // lets us interact with the browser's audio
 let analyzer; // the audio analyzer!
 let data; // frequency data
+let pulse = 0;
+let frameId;
 
 audio.onplay = () => {
 	// upon playing the song
@@ -30,33 +32,56 @@ audio.onplay = () => {
 		// analyzer.smoothingTimeConstant = 1;
 
 		data = new Uint8Array(analyzer.frequencyBinCount); // array of frequencies!
-
-		console.log(data);
-		draw();
 	}
 
-	audioCtx.resume();
+	audioCtx.resume().then(() => {
+		if (!audio.paused && frameId === undefined) draw();
+	});
 };
 
+function drawCircle(radius) {
+	ctx.beginPath();
+	ctx.arc(canvas.width / 2, canvas.height / 2, radius, 0, 2 * Math.PI);
+	ctx.lineWidth = 4;
+	ctx.strokeStyle = "#1d6fa5";
+	ctx.stroke();
+}
+
 function draw() {
-	// define a function called 'draw'
 	analyzer.getByteFrequencyData(data);
 
-	ctx.clearRect(0, 0, canvas.width, canvas.height); // clear any other rectangles
+	// Average the lowest frequency bins so the circle responds mostly to bass.
+	const bassBins = 8;
+	let bass = 0;
+	for (let i = 1; i <= bassBins; i++) bass += data[i];
+	bass /= bassBins;
 
-	const barWidth = canvas.width / data.length; // define a bar width
-	const centerX = canvas.width / 2;
-	const centerY = canvas.height / 2;
-	for (let i = 0; i < data.length; i++) {
-		// loop through all frequencies in our data
-		const height = (data[i] / 255) * canvas.height;
-		ctx.arc(centerX, centerY, height / 2, 0, 2 * Math.PI);
+	ctx.clearRect(0, 0, canvas.width, canvas.height);
+	// Smooth the changes so the circle grows and shrinks instead of jittering.
 
-		// ctx.fillRect(i * barWidth, canvas.height - height, barWidth - 1, height); // create one bar!
-		// ctx.fillStyle = `hsl(${(i / data.length) * 360 + 5}, 80%, 60%)`;
-		ctx.lineWidth = 4;
-		ctx.strokeStyle = "#1d6fa5";
-		ctx.stroke();
+	const delays = Array(5).fill(0);
+
+	pulse += (bass / 255 - pulse) * 0.2;
+	let delayMult = 100;
+	for (let i = 0; i < delays.length; i++) {
+		const previous = i === 0 ? pulse : delays[i - 1];
+		delays[i] += (previous - delays[i]) * 0.15 * delayMult;
+		delayMult += 10;
 	}
-	requestAnimationFrame(draw);
+	drawCircle(35 + pulse * 90);
+	for (const delay of delays) {
+		drawCircle(35 + delay);
+	}
+	frameId = requestAnimationFrame(draw);
 }
+
+function stopDrawing() {
+	cancelAnimationFrame(frameId);
+	frameId = undefined;
+	pulse = 0;
+	drawCircle(35);
+}
+
+audio.onpause = stopDrawing;
+audio.onended = stopDrawing;
+drawCircle(35);
